@@ -2,7 +2,7 @@
 /**
  * Plugin Name:       Editorial Trust – Author Profile System
  * Description:       Author, Edited by, Reviewed by and Fact checked bylines, author box, expert profiles with article archives, sources and author schema. No third-party plugins needed. Settings: Editorial Trust → Settings.
- * Version:           2.7.0
+ * Version:           2.8.0
  * Author:            MAP
  * Requires at least: 6.0
  * Requires PHP:      7.4
@@ -12,7 +12,7 @@
 
 // Tells the old Editorial Trust code snippet (if still active) to pause itself.
 if ( ! defined( 'ETP_VERSION' ) ) {
-	define( 'ETP_VERSION', '2.7.0' );
+	define( 'ETP_VERSION', '2.8.0' );
 }
 
 // Updates from GitHub: new releases show as "Update available" on the Plugins screen.
@@ -41,7 +41,7 @@ if ( ! class_exists( 'Etpro' ) ) :
 
 final class Etpro {
 
-	const VERSION = '2.7.0';
+	const VERSION = '2.8.0';
 
 	private static $settings = null;
 	private static $people   = array();
@@ -114,6 +114,8 @@ final class Etpro {
 			'auto_author_box'     => 0,
 			'author_box_heading'  => 'About the authors',
 			'published_label'     => 0,
+			'updated_label'       => 'Updated',
+			'show_published_date' => 0,
 			'custom_css'          => '',
 			'cta_position'        => 'after_sources', // after_trust | after_sources | end | off.
 			'profile_auto_append' => 1,
@@ -1646,6 +1648,8 @@ class Etpro_Settings {
 			'auto_author_box'     => 'bool',
 			'author_box_heading'  => 'text',
 			'published_label'     => 'bool',
+			'updated_label'       => 'text',
+			'show_published_date' => 'bool',
 			'custom_css'          => 'css',
 			'cta_position'        => array( 'after_trust', 'after_sources', 'end', 'off' ),
 			'profile_auto_append' => 'bool',
@@ -1881,6 +1885,8 @@ class Etpro_Settings {
 					self::text( 'content_selector', __( 'Post content area (page builders)', 'editorial-trust' ), __( 'Optional. If a page builder template puts the bar above the hero or the boxes full width, the plugin moves them into the post content automatically (Breakdance, Bricks, Elementor, Beaver Themer, Divi and Oxygen are detected). Only fill this in if it still is not right: the CSS selector of the post content element, e.g. <code>.bde-post-content</code>.', 'editorial-trust' ) );
 					self::text( 'author_box_heading', __( 'Author box heading', 'editorial-trust' ), __( 'Leave empty to hide the heading.', 'editorial-trust' ) );
 					self::checkbox( 'published_label', __( 'Published / Updated label', 'editorial-trust' ), __( 'Show "Published [date]" until a "Last updated" date is set on the article', 'editorial-trust' ), __( 'Recommended: "Updated" then only appears for genuine content updates.', 'editorial-trust' ) );
+					self::text( 'updated_label', __( 'Updated label', 'editorial-trust' ), __( 'Word shown before the updated date, e.g. <code>Updated</code> or <code>Last updated</code>.', 'editorial-trust' ), 'regular-text' );
+					self::checkbox( 'show_published_date', __( 'Published date', 'editorial-trust' ), __( 'Also show the published date next to the updated date', 'editorial-trust' ), __( 'e.g. "Published 26 Oct 2026 · Last updated 5 Dec 2026". Only shown when the updated date is a different day.', 'editorial-trust' ) );
 					self::select( 'cta_position', __( '"Ask the expert" link position', 'editorial-trust' ), array(
 						'after_sources' => __( 'Below the sources box (or end of article)', 'editorial-trust' ),
 						'after_trust'   => __( 'Below the author / reviewer bar', 'editorial-trust' ),
@@ -3023,6 +3029,10 @@ ETP_SKIN_JS;
 	/** Newest first. Each: version, date, list of changes. */
 	public static function changelog() {
 		return array(
+			array( '2.8.0', '2026-12-05', array(
+				'New setting "Updated label" (Settings → Display): change the word before the updated date, e.g. "Last updated".',
+				'New setting "Published date": also show the published date in the byline, e.g. "Published 26 Oct 2026 · Last updated 5 Dec 2026".',
+			) ),
 			array( '2.7.0', '2026-11-16', array(
 				'Automatic updates from GitHub: new versions show as "Update available" on the Plugins screen (and Network Admin on multisite), with one-click Update now and optional auto-updates.',
 			) ),
@@ -3285,8 +3295,18 @@ class Etpro_Render {
 		$updated_iso = wp_date( 'Y-m-d', $date_ts );
 		$author      = $a['author'];
 		$reviewer    = $a['reviewer'];
+		$upd_word    = trim( (string) Etpro::get( 'updated_label' ) );
+		$upd_word    = '' !== $upd_word ? $upd_word : __( 'Updated', 'editorial-trust' );
 		/* translators: %s: date */
-		$updated_lbl = sprintf( $pub_mode ? esc_html__( 'Published %s', 'editorial-trust' ) : esc_html__( 'Updated %s', 'editorial-trust' ), '<time datetime="' . esc_attr( $updated_iso ) . '">' . esc_html( $updated ) . '</time>' );
+		$updated_lbl = $pub_mode ? sprintf( esc_html__( 'Published %s', 'editorial-trust' ), '<time datetime="' . esc_attr( $updated_iso ) . '">' . esc_html( $updated ) . '</time>' ) : esc_html( $upd_word ) . ' <time datetime="' . esc_attr( $updated_iso ) . '">' . esc_html( $updated ) . '</time>';
+		if ( ! $pub_mode && Etpro::get( 'show_published_date' ) ) {
+			$pub_ts  = get_post_timestamp( $a['post_id'], 'date' );
+			$pub_iso = $pub_ts ? wp_date( 'Y-m-d', $pub_ts ) : '';
+			if ( $pub_iso && $pub_iso !== $updated_iso ) {
+				/* translators: %s: date */
+				$updated_lbl = '<span class="etp-date-pub">' . sprintf( esc_html__( 'Published %s', 'editorial-trust' ), '<time datetime="' . esc_attr( $pub_iso ) . '">' . esc_html( Etpro::format_date( $pub_ts ) ) . '</time>' ) . '</span><span class="etp-date-sep" aria-hidden="true"> · </span><span class="etp-date-upd">' . $updated_lbl . '</span>';
+			}
+		}
 
 		ob_start();
 		?>
@@ -3385,7 +3405,7 @@ class Etpro_Render {
 					<?php $pub_mode = Etpro::get( 'published_label' ) && ! $a['has_updated']; ?>
 					<p class="etp-fc__step-label"><?php echo $pub_mode ? esc_html__( 'Written by', 'editorial-trust' ) : esc_html__( 'Written and updated by', 'editorial-trust' ); ?></p>
 					<?php $who( $a['authors'] ); ?>
-					<p class="etp-fc__when"><?php echo $pub_mode ? esc_html__( 'Published', 'editorial-trust' ) : esc_html__( 'Updated', 'editorial-trust' ); ?> <time datetime="<?php echo esc_attr( $updated_iso ); ?>"><?php echo esc_html( $updated ); ?></time></p>
+					<p class="etp-fc__when"><?php $upd_word = trim( (string) Etpro::get( 'updated_label' ) ); echo $pub_mode ? esc_html__( 'Published', 'editorial-trust' ) : esc_html( '' !== $upd_word ? $upd_word : __( 'Updated', 'editorial-trust' ) ); ?> <time datetime="<?php echo esc_attr( $updated_iso ); ?>"><?php echo esc_html( $updated ); ?></time></p>
 				</div>
 			</li>
 			<?php if ( $a['editors'] ) : ?>

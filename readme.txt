@@ -4,7 +4,7 @@ Tags: author box, reviewed by, fact check, e-e-a-t, schema
 Requires at least: 6.0
 Tested up to: 6.8
 Requires PHP: 7.4
-Stable tag: 2.7.0
+Stable tag: 2.8.0
 License: GPLv2 or later
 
 Author, Edited by, Reviewed by and Fact checked bylines, author box, expert profiles, sources and author schema.
@@ -14,6 +14,10 @@ Author, Edited by, Reviewed by and Fact checked bylines, author box, expert prof
 Settings: Editorial Trust in the WordPress admin menu. Full history: Editorial Trust → What's new.
 
 == Changelog ==
+
+= 2.8.0 – 2026-12-05 =
+* New setting "Updated label" (Settings → Display): change the word before the updated date, e.g. "Last updated".
+* New setting "Published date": also show the published date in the byline, e.g. "Published 26 Oct 2026 · Last updated 5 Dec 2026".
 
 = 2.7.0 – 2026-11-16 =
 * Automatic updates from GitHub: new versions show as "Update available" on the Plugins screen (and Network Admin on multisite), with one-click Update now and optional auto-updates.

@@ -1,5 +1,9 @@
 # Editorial Trust – Changelog
 
+## 2.8.0 (2026-12-05)
+- New setting "Updated label" (Settings → Display): change the word before the updated date, e.g. "Last updated".
+- New setting "Published date": also show the published date in the byline, e.g. "Published 26 Oct 2026 · Last updated 5 Dec 2026".
+
 ## 2.7.0 (2026-11-16)
 - Automatic updates from GitHub: new versions show as "Update available" on the Plugins screen (and Network Admin on multisite), with one-click Update now and optional auto-updates.
 
