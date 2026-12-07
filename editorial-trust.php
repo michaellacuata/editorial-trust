@@ -2,7 +2,7 @@
 /**
  * Plugin Name:       Editorial Trust – Author Profile System
  * Description:       Author, Edited by, Reviewed by and Fact checked bylines, author box, expert profiles with article archives, sources and author schema. No third-party plugins needed. Settings: Editorial Trust → Settings.
- * Version:           2.8.0
+ * Version:           2.9.0
  * Author:            MAP
  * Requires at least: 6.0
  * Requires PHP:      7.4
@@ -12,7 +12,7 @@
 
 // Tells the old Editorial Trust code snippet (if still active) to pause itself.
 if ( ! defined( 'ETP_VERSION' ) ) {
-	define( 'ETP_VERSION', '2.8.0' );
+	define( 'ETP_VERSION', '2.9.0' );
 }
 
 // Updates from GitHub: new releases show as "Update available" on the Plugins screen.
@@ -41,7 +41,7 @@ if ( ! class_exists( 'Etpro' ) ) :
 
 final class Etpro {
 
-	const VERSION = '2.8.0';
+	const VERSION = '2.9.0';
 
 	private static $settings = null;
 	private static $people   = array();
@@ -77,6 +77,7 @@ final class Etpro {
 		Etpro_Admin::init();
 		Etpro_Front::init();
 		Etpro_Schema::init();
+		Etpro_Report::init();
 		add_action( 'init', array( __CLASS__, 'maybe_flush' ), 99 );
 	}
 
@@ -105,6 +106,7 @@ final class Etpro {
 			'date_format'         => 'j M Y',
 			'history_date_format' => 'j F Y',
 			'updated_fallback'    => 'modified', // modified | published.
+			'auto_updated'        => 0,
 
 			// Display and placement.
 			'auto_trust_bar'      => 1,
@@ -116,6 +118,13 @@ final class Etpro {
 			'published_label'     => 0,
 			'updated_label'       => 'Updated',
 			'show_published_date' => 0,
+			'byline_label'        => 'date', // date | written_by.
+			'date_row_updated'    => 0,
+			'date_row_note'       => 0,
+			'cta_tracking'        => 1,
+			'report_emails'       => '',
+			'report_frequency'    => 'off', // off | weekly | monthly.
+			'stale_months'        => 12,
 			'custom_css'          => '',
 			'cta_position'        => 'after_sources', // after_trust | after_sources | end | off.
 			'profile_auto_append' => 1,
@@ -1157,9 +1166,20 @@ class Etpro_Article_Meta {
 						<label for="etp_updated_date"><strong><?php esc_html_e( 'Last updated', 'editorial-trust' ); ?></strong></label>
 						<span class="etp-date-row">
 							<input type="date" id="etp_updated_date" name="etp_updated_date" value="<?php echo esc_attr( $m( 'updated_date' ) ); ?>">
+							<input type="hidden" name="etp_updated_orig" value="<?php echo esc_attr( $m( 'updated_date' ) ); ?>">
 							<button type="button" class="button etp-today" data-target="etp_updated_date"><?php esc_html_e( 'Today', 'editorial-trust' ); ?></button>
 						</span>
-						<span class="description"><?php echo esc_html( 'modified' === $settings['updated_fallback'] ? __( 'Set this for meaningful content updates. Empty = WordPress last-modified date.', 'editorial-trust' ) : __( 'Set this for meaningful content updates. Empty = published date.', 'editorial-trust' ) ); ?></span>
+						<?php if ( ! empty( $settings['auto_updated'] ) ) : ?>
+							<span class="description"><?php esc_html_e( 'Changes to today automatically when you click Update.', 'editorial-trust' ); ?></span>
+							<label style="display:block;margin-top:4px"><input type="checkbox" name="etp_keep_updated" value="1"> <?php esc_html_e( 'Keep the current date this time', 'editorial-trust' ); ?></label>
+						<?php else : ?>
+							<span class="description"><?php echo esc_html( 'modified' === $settings['updated_fallback'] ? __( 'Set this for meaningful content updates. Empty = WordPress last-modified date.', 'editorial-trust' ) : __( 'Set this for meaningful content updates. Empty = published date.', 'editorial-trust' ) ); ?></span>
+						<?php endif; ?>
+					</p>
+					<p>
+						<label for="etp_change_note"><strong><?php esc_html_e( 'What changed (optional)', 'editorial-trust' ); ?></strong></label>
+						<input type="text" id="etp_change_note" name="etp_change_note" class="widefat" value="" placeholder="<?php esc_attr_e( 'e.g. Rates refreshed for December', 'editorial-trust' ); ?>">
+						<span class="description"><?php esc_html_e( 'Short note for this update. Saved to the Update history tab with the Last updated date.', 'editorial-trust' ); ?></span>
 					</p>
 					<p>
 						<label for="etp_reviewed_date"><strong><?php esc_html_e( 'Last reviewed', 'editorial-trust' ); ?></strong></label>
@@ -1379,7 +1399,15 @@ class Etpro_Article_Meta {
 
 		self::set_people( $post_id, $authors, $reviewers, $editors );
 
-		update_post_meta( $post_id, '_etp_updated_date', Etpro::valid_ymd( wp_unslash( $_POST['etp_updated_date'] ?? '' ) ) );
+		$updated_new  = Etpro::valid_ymd( wp_unslash( $_POST['etp_updated_date'] ?? '' ) );
+		$updated_orig = Etpro::valid_ymd( wp_unslash( $_POST['etp_updated_orig'] ?? '' ) );
+		if ( Etpro::get( 'auto_updated' ) && 'publish' === $post->post_status && empty( $_POST['etp_keep_updated'] ) && $updated_new === $updated_orig ) {
+			$today = wp_date( 'Y-m-d' );
+			if ( $today > get_post_time( 'Y-m-d', false, $post ) ) {
+				$updated_new = $today;
+			}
+		}
+		update_post_meta( $post_id, '_etp_updated_date', $updated_new );
 		update_post_meta( $post_id, '_etp_reviewed_date', Etpro::valid_ymd( wp_unslash( $_POST['etp_reviewed_date'] ?? '' ) ) );
 		update_post_meta( $post_id, '_etp_fact_checked', empty( $_POST['etp_fact_checked'] ) ? '0' : '1' );
 		update_post_meta( $post_id, '_etp_fc_summary', sanitize_textarea_field( wp_unslash( $_POST['etp_fc_summary'] ?? '' ) ) );
@@ -1412,6 +1440,10 @@ class Etpro_Article_Meta {
 			if ( $date && $note ) {
 				$history[] = array( 'date' => $date, 'note' => $note );
 			}
+		}
+		$change_note = sanitize_text_field( wp_unslash( $_POST['etp_change_note'] ?? '' ) );
+		if ( '' !== $change_note ) {
+			$history[] = array( 'date' => $updated_new ? $updated_new : wp_date( 'Y-m-d' ), 'note' => $change_note );
 		}
 		update_post_meta( $post_id, '_etp_history', $history );
 		update_post_meta( $post_id, '_etp_show_history', empty( $_POST['etp_show_history'] ) ? '0' : '1' );
@@ -1641,6 +1673,7 @@ class Etpro_Settings {
 			'date_format'         => 'text',
 			'history_date_format' => 'text',
 			'updated_fallback'    => array( 'modified', 'published' ),
+			'auto_updated'        => 'bool',
 			'auto_trust_bar'      => 'bool',
 			'trust_bar_style'     => array( 'light', 'dark' ),
 			'trust_bar_card'      => 'bool',
@@ -1650,6 +1683,13 @@ class Etpro_Settings {
 			'published_label'     => 'bool',
 			'updated_label'       => 'text',
 			'show_published_date' => 'bool',
+			'byline_label'        => array( 'date', 'written_by' ),
+			'date_row_updated'    => 'bool',
+			'date_row_note'       => 'bool',
+			'cta_tracking'        => 'bool',
+			'report_emails'       => 'emails',
+			'report_frequency'    => array( 'off', 'weekly', 'monthly' ),
+			'stale_months'        => 'int',
 			'custom_css'          => 'css',
 			'cta_position'        => array( 'after_trust', 'after_sources', 'end', 'off' ),
 			'profile_auto_append' => 'bool',
@@ -1757,6 +1797,11 @@ class Etpro_Settings {
 					$list        = array_intersect( array_map( 'trim', explode( ',', strtolower( (string) $v ) ) ), $allowed );
 					$out[ $key ] = $list ? implode( ',', $list ) : $defaults[ $key ];
 					break;
+				case 'emails':
+					$list        = preg_split( '/[\s,;]+/', (string) $v, -1, PREG_SPLIT_NO_EMPTY );
+					$list        = array_filter( array_map( 'sanitize_email', $list ), 'is_email' );
+					$out[ $key ] = implode( ', ', array_unique( $list ) );
+					break;
 				case 'post_types':
 					$v           = is_array( $v ) ? array_map( 'sanitize_key', $v ) : array();
 					$out[ $key ] = $v ? array_values( $v ) : array( 'post' );
@@ -1766,6 +1811,10 @@ class Etpro_Settings {
 		if ( $out['list_limit'] < 1 ) {
 			$out['list_limit'] = $defaults['list_limit'];
 		}
+		if ( $out['stale_months'] < 1 ) {
+			$out['stale_months'] = $defaults['stale_months'];
+		}
+		Etpro_Report::reschedule( $out['report_frequency'] );
 		if ( ( $old['profile_base'] ?? '' ) !== $out['profile_base'] ) {
 			update_option( 'etp_flush_rewrite', 1 );
 		}
@@ -1873,6 +1922,7 @@ class Etpro_Settings {
 						'modified'  => __( 'WordPress last-modified date', 'editorial-trust' ),
 						'published' => __( 'Published date (recommended if small edits are frequent)', 'editorial-trust' ),
 					) );
+					self::checkbox( 'auto_updated', __( 'Automatic "Last updated"', 'editorial-trust' ), __( 'Set "Last updated" to today whenever a published article is updated in the editor', 'editorial-trust' ), __( 'Every click on Update counts, even a small edit. To skip it once, tick "Keep the current date" in the article. Not counted on the day the article is first published, or for Quick Edit and imports.', 'editorial-trust' ) );
 					?>
 				</table>
 
@@ -1887,6 +1937,12 @@ class Etpro_Settings {
 					self::checkbox( 'published_label', __( 'Published / Updated label', 'editorial-trust' ), __( 'Show "Published [date]" until a "Last updated" date is set on the article', 'editorial-trust' ), __( 'Recommended: "Updated" then only appears for genuine content updates.', 'editorial-trust' ) );
 					self::text( 'updated_label', __( 'Updated label', 'editorial-trust' ), __( 'Word shown before the updated date, e.g. <code>Updated</code> or <code>Last updated</code>.', 'editorial-trust' ), 'regular-text' );
 					self::checkbox( 'show_published_date', __( 'Published date', 'editorial-trust' ), __( 'Also show the published date next to the updated date', 'editorial-trust' ), __( 'e.g. "Published 26 Oct 2026 · Last updated 5 Dec 2026". Only shown when the updated date is a different day.', 'editorial-trust' ) );
+					self::select( 'byline_label', __( 'Author bar label', 'editorial-trust' ), array(
+						'date'       => __( 'Date: "Published [date]" / "Last updated [date]"', 'editorial-trust' ),
+						'written_by' => __( '"Written by" (use with the theme date line below)', 'editorial-trust' ),
+					), __( 'The small label above the author\'s name in the bar.', 'editorial-trust' ) );
+					self::checkbox( 'date_row_updated', __( 'Theme date line', 'editorial-trust' ), __( 'Add "Last updated: [date]" after the published date in the theme\'s post date', 'editorial-trust' ), __( 'Works with the post date in Elementor, Breakdance, Beaver Themer and most themes, e.g. "Published date: 26 October 2026 • Last updated: 5 December 2026". Only on articles with a "Last updated" date on a later day. Uses the "Updated label" above. Or place <code>[etp_dates]</code> where you want the dates.', 'editorial-trust' ) );
+					self::checkbox( 'date_row_note', __( 'What changed', 'editorial-trust' ), __( 'Show the "What changed" note after the Last updated date', 'editorial-trust' ), __( 'e.g. "Last updated: 5 December 2026 – Rates refreshed for December". Uses the note added in the article for that same date.', 'editorial-trust' ) );
 					self::select( 'cta_position', __( '"Ask the expert" link position', 'editorial-trust' ), array(
 						'after_sources' => __( 'Below the sources box (or end of article)', 'editorial-trust' ),
 						'after_trust'   => __( 'Below the author / reviewer bar', 'editorial-trust' ),
@@ -1941,6 +1997,7 @@ class Etpro_Settings {
 					self::text( 'cta_popup_selector', __( 'Popup trigger', 'editorial-trust' ), __( 'For "popup": an Elementor Pro popup ID (e.g. <code>1234</code>) or a CSS selector of an existing button that opens your form (e.g. <code>.header-enquire-btn</code>).', 'editorial-trust' ) );
 					self::text( 'cta_param_article', __( 'Article field name', 'editorial-trust' ), __( 'URL parameter / hidden form field that receives the article title. Default <code>etp_article</code> (the URL goes into <code>etp_article_url</code>).', 'editorial-trust' ), 'regular-text' );
 					self::text( 'cta_param_expert', __( 'Expert field name', 'editorial-trust' ), '', 'regular-text' );
+					self::checkbox( 'cta_tracking', __( 'Click tracking', 'editorial-trust' ), __( 'Count clicks on the "Ask" button and send them to Google Analytics', 'editorial-trust' ), __( 'Clicks per article show on the Dashboard. GA4 event <code>ask_expert_click</code> is sent when the Google tag (gtag.js / Site Kit) is on the page; a <code>etp_ask_expert_click</code> dataLayer event is always pushed for Google Tag Manager.', 'editorial-trust' ) );
 					?>
 				</table>
 
@@ -1958,6 +2015,20 @@ class Etpro_Settings {
 					self::text( 'list_limit', __( 'Articles shown before "Show more"', 'editorial-trust' ), '', 'small-text', 'number' );
 					self::text( 'profile_cta_text', __( 'Profile button text', 'editorial-trust' ) );
 					?>
+				</table>
+
+				<h2 id="etp-reports"><?php esc_html_e( 'Needs attention report', 'editorial-trust' ); ?></h2>
+				<table class="form-table" role="presentation">
+					<?php
+					self::text( 'report_emails', __( 'Send to', 'editorial-trust' ), __( 'Email addresses, separated by commas.', 'editorial-trust' ), 'large-text' );
+					self::select( 'report_frequency', __( 'How often', 'editorial-trust' ), array(
+						'off'     => __( 'Off', 'editorial-trust' ),
+						'weekly'  => __( 'Weekly', 'editorial-trust' ),
+						'monthly' => __( 'Monthly', 'editorial-trust' ),
+					), __( 'Lists articles with no reviewer, no sources or not updated for a while, and experts missing a photo or bio. Also shown on the Dashboard.', 'editorial-trust' ) );
+					self::text( 'stale_months', __( '"Not updated" after', 'editorial-trust' ), __( 'Months without an update before an article is listed.', 'editorial-trust' ), 'small-text', 'number' );
+					?>
+					<tr><th></th><td><a class="button" href="<?php echo esc_url( wp_nonce_url( admin_url( 'admin-post.php?action=etp_send_report' ), 'etp_send_report' ) ); ?>"><?php esc_html_e( 'Send the report now', 'editorial-trust' ); ?></a> <span class="description"><?php esc_html_e( 'Save first if you changed the addresses.', 'editorial-trust' ); ?></span></td></tr>
 				</table>
 
 				<h2 id="etp-schema"><?php esc_html_e( 'Structured data', 'editorial-trust' ); ?></h2>
@@ -2266,6 +2337,8 @@ class Etpro_Admin {
 					<?php endif; ?>
 				</section>
 			</div>
+
+			<?php Etpro_Report::dashboard_cards(); ?>
 
 			<section class="etp-adm-card">
 				<h2><?php esc_html_e( 'Experts', 'editorial-trust' ); ?></h2>
@@ -2934,6 +3007,8 @@ ETP_SKIN_JS;
 			'no_author'   => __( 'No author yet', 'editorial-trust' ),
 			'no_reviewer' => __( 'No reviewer yet', 'editorial-trust' ),
 			'not_checked' => __( 'Not fact checked', 'editorial-trust' ),
+			'no_sources'  => __( 'No sources yet', 'editorial-trust' ),
+			'stale'       => __( 'Not updated for a while', 'editorial-trust' ),
 			'complete'    => __( 'Author, reviewer & fact checked', 'editorial-trust' ),
 		);
 		echo '<select name="etp_status">';
@@ -2959,6 +3034,16 @@ ETP_SKIN_JS;
 				array( 'key' => '_etp_fact_checked', 'compare' => 'NOT EXISTS' ),
 				array( 'key' => '_etp_fact_checked', 'value' => '1', 'compare' => '!=' ),
 			);
+		} elseif ( 'no_sources' === $s ) {
+			$mq[] = array(
+				'relation' => 'OR',
+				array( 'key' => '_etp_sources', 'compare' => 'NOT EXISTS' ),
+				array( 'key' => '_etp_sources', 'value' => 'a:0:{}' ),
+			);
+		} elseif ( 'stale' === $s ) {
+			$ids = Etpro_Report::stale_ids();
+			$q->set( 'post__in', $ids ? $ids : array( 0 ) );
+			return;
 		} elseif ( 'complete' === $s ) {
 			$mq[] = array( 'key' => '_etp_author_id', 'compare' => 'EXISTS' );
 			$mq[] = array( 'key' => '_etp_reviewer_id', 'compare' => 'EXISTS' );
@@ -3029,6 +3114,14 @@ ETP_SKIN_JS;
 	/** Newest first. Each: version, date, list of changes. */
 	public static function changelog() {
 		return array(
+			array( '2.9.0', '2026-12-07', array(
+				'Automatic "Last updated" (Settings → General): set to today whenever a published article is updated, with a "Keep the current date this time" tick box in the article.',
+				'"What changed" note in the article: saved to the Update history and, if switched on, shown after the Last updated date.',
+				'Author bar label can say "Written by" (Settings → Display).',
+				'Theme date line: adds "Last updated: [date]" after the published date in Elementor, Breakdance, Beaver Themer and most themes. New [etp_dates] shortcode.',
+				'Click tracking on the "Ask" button: clicks per article on the Dashboard, GA4 event ask_expert_click and a dataLayer event for Google Tag Manager.',
+				'Needs attention: Dashboard list of articles with no reviewer, no sources or not updated for a while, and experts missing a photo or bio. Can be emailed weekly or monthly.',
+			) ),
 			array( '2.8.0', '2026-12-05', array(
 				'New setting "Updated label" (Settings → Display): change the word before the updated date, e.g. "Last updated".',
 				'New setting "Published date": also show the published date in the byline, e.g. "Published 26 Oct 2026 · Last updated 5 Dec 2026".',
@@ -3306,6 +3399,9 @@ class Etpro_Render {
 				/* translators: %s: date */
 				$updated_lbl = '<span class="etp-date-pub">' . sprintf( esc_html__( 'Published %s', 'editorial-trust' ), '<time datetime="' . esc_attr( $pub_iso ) . '">' . esc_html( Etpro::format_date( $pub_ts ) ) . '</time>' ) . '</span><span class="etp-date-sep" aria-hidden="true"> · </span><span class="etp-date-upd">' . $updated_lbl . '</span>';
 			}
+		}
+		if ( 'written_by' === Etpro::get( 'byline_label' ) ) {
+			$updated_lbl = esc_html__( 'Written by', 'editorial-trust' );
 		}
 
 		ob_start();
@@ -3639,7 +3735,7 @@ class Etpro_Render {
 		<span class="etp-cta__q"><?php echo esc_html( $question ); ?></span>
 		<span class="etp-cta__who"><?php echo esc_html( $p['name'] . ( $p['job_title'] ? ' · ' . $p['job_title'] : '' ) ); ?></span>
 	</span>
-	<a class="etp-btn etp-cta__link" href="<?php echo esc_url( $href ); ?>" data-etp-cta data-article="<?php echo esc_attr( wp_strip_all_tags( $a['title'] ) ); ?>" data-article-url="<?php echo esc_url( $a['url'] ); ?>" data-expert="<?php echo esc_attr( $p['name'] ); ?>"><span><?php echo esc_html( $link ); ?></span><?php echo Etpro::icon( 'arrow', 16 ); // phpcs:ignore ?></a>
+	<a class="etp-btn etp-cta__link" href="<?php echo esc_url( $href ); ?>" data-etp-cta data-post="<?php echo (int) $a['post_id']; ?>" data-article="<?php echo esc_attr( wp_strip_all_tags( $a['title'] ) ); ?>" data-article-url="<?php echo esc_url( $a['url'] ); ?>" data-expert="<?php echo esc_attr( $p['name'] ); ?>"><span><?php echo esc_html( $link ); ?></span><?php echo Etpro::icon( 'arrow', 16 ); // phpcs:ignore ?></a>
 </aside>
 		<?php
 		return self::out( 'cta', ob_get_clean(), array( 'a' => $a, 'person' => $p ) );
@@ -3984,6 +4080,7 @@ class Etpro_Front {
 		add_shortcode( 'etp_expertise', array( __CLASS__, 'sc_expertise' ) );
 		add_shortcode( 'etp_articles', array( __CLASS__, 'sc_articles' ) );
 		add_shortcode( 'etp_author_box', array( __CLASS__, 'sc_author_box' ) );
+		Etpro_Dates::init();
 	}
 
 	/* -- Assets (printed inline: no files to upload) ------------------------ */
@@ -4016,6 +4113,8 @@ class Etpro_Front {
 			'place'   => (string) Etpro::get( 'content_selector' ),
 			'article' => Etpro::get( 'cta_param_article' ),
 			'expert'  => Etpro::get( 'cta_param_expert' ),
+			'track'   => Etpro::get( 'cta_tracking' ) ? 1 : 0,
+			'ajax'    => admin_url( 'admin-ajax.php' ),
 		) ) . ';' . Etpro_Assets::js() );
 
 		$prefill = isset( $_GET[ Etpro::get( 'cta_param_article' ) ] ); // phpcs:ignore WordPress.Security.NonceVerification
@@ -5405,12 +5504,44 @@ ETP_ADMIN_JS;
 		return false;
 	}
 
+	function track( el ) {
+		if ( ! cfg.track ) {
+			return;
+		}
+		var expert  = el.getAttribute( 'data-expert' ) || '';
+		var article = el.getAttribute( 'data-article' ) || document.title;
+		var url     = el.getAttribute( 'data-article-url' ) || location.href;
+		try {
+			window.dataLayer = window.dataLayer || [];
+			window.dataLayer.push( { event: 'etp_ask_expert_click', etp_expert: expert, etp_article: article, etp_article_url: url } );
+			if ( 'function' === typeof window.gtag ) {
+				window.gtag( 'event', 'ask_expert_click', { expert_name: expert, article_title: article, article_url: url } );
+			}
+		} catch ( err ) {}
+		var pid = el.getAttribute( 'data-post' );
+		if ( ! pid || ! cfg.ajax || ! navigator.sendBeacon ) {
+			return;
+		}
+		var key = 'etp_clk_' + pid;
+		try {
+			if ( sessionStorage.getItem( key ) ) {
+				return;
+			}
+			sessionStorage.setItem( key, '1' );
+		} catch ( err ) {}
+		var fd = new FormData();
+		fd.append( 'action', 'etp_cta_click' );
+		fd.append( 'post_id', pid );
+		navigator.sendBeacon( cfg.ajax, fd );
+	}
+
 	function initCta() {
 		document.addEventListener( 'click', function ( e ) {
 			var el = e.target.closest ? e.target.closest( '[data-etp-cta]' ) : null;
 			if ( ! el ) {
 				return;
 			}
+			track( el );
 			remember( el );
 			if ( 'popup' === cfg.mode && openPopup() ) {
 				e.preventDefault();
@@ -6599,6 +6730,401 @@ html:not(.etp-js) .etp .etp-fc__panel::after { left: 34px; }
 ETP_CSS;
 	}
 }
+
+/* ====================================================================== */
+/* Dates: "Last updated" in the theme's date line + [etp_dates]            */
+/* ====================================================================== */
+class Etpro_Dates {
+
+	private static $busy = false;
+
+	public static function init() {
+		add_shortcode( 'etp_dates', array( __CLASS__, 'sc_dates' ) );
+		if ( Etpro::get( 'date_row_updated' ) ) {
+			add_filter( 'get_the_date', array( __CLASS__, 'filter' ), 20, 3 );
+			add_filter( 'get_the_time', array( __CLASS__, 'filter' ), 20, 3 );
+		}
+	}
+
+	/** "Last updated" date (Y-m-d) when it is a later day than the published date, else ''. */
+	public static function updated_ymd( $post ) {
+		$u = Etpro::valid_ymd( get_post_meta( $post->ID, '_etp_updated_date', true ) );
+		return ( $u && str_replace( '-', '', $u ) > get_post_time( 'Ymd', false, $post ) ) ? $u : '';
+	}
+
+	/** The "What changed" note saved for that date. */
+	public static function note( $post_id, $ymd ) {
+		$history = get_post_meta( $post_id, '_etp_history', true );
+		$note    = '';
+		foreach ( is_array( $history ) ? $history : array() as $h ) {
+			if ( isset( $h['date'], $h['note'] ) && $ymd === $h['date'] && '' !== trim( (string) $h['note'] ) ) {
+				$note = trim( (string) $h['note'] );
+			}
+		}
+		return $note;
+	}
+
+	public static function label() {
+		$w = trim( (string) Etpro::get( 'updated_label' ) );
+		return '' !== $w ? $w : __( 'Updated', 'editorial-trust' );
+	}
+
+	/** "Last updated: 5 December 2026 – Rates refreshed" or ''. */
+	public static function updated_text( $post, $format ) {
+		$u = self::updated_ymd( $post );
+		if ( ! $u ) {
+			return '';
+		}
+		$ts  = ( new DateTimeImmutable( $u . ' 12:00:00', wp_timezone() ) )->getTimestamp();
+		$out = self::label() . ': ' . wp_date( $format, $ts );
+		if ( Etpro::get( 'date_row_note' ) ) {
+			$note = self::note( $post->ID, $u );
+			if ( '' !== $note ) {
+				$out .= ' – ' . $note;
+			}
+		}
+		return $out;
+	}
+
+	/** A visible date format (not a time, not a machine format like 'c' or 'Y-m-d'). */
+	private static function is_visible_date_format( $format ) {
+		if ( in_array( $format, array( 'c', 'r', 'U', 'Y-m-d', 'Y-m-d\TH:i:sP', 'Y-m-d H:i:s', DATE_ATOM, DATE_RFC2822, DATE_W3C ), true ) ) {
+			return false;
+		}
+		return (bool) preg_match( '/[djmnMFYy]/', preg_replace( '/\\\\./', '', $format ) );
+	}
+
+	public static function filter( $value, $format, $post ) {
+		if ( self::$busy || is_admin() || is_feed() || ! is_singular( Etpro::post_types() ) ) {
+			return $value;
+		}
+		$post = get_post( $post );
+		if ( ! $post || (int) $post->ID !== (int) get_queried_object_id() ) {
+			return $value;
+		}
+		if ( '' === $format ) {
+			if ( 'get_the_time' === current_filter() ) {
+				return $value; // Empty format = the site's time format.
+			}
+			$format = get_option( 'date_format' );
+		} elseif ( ! self::is_visible_date_format( $format ) ) {
+			return $value;
+		}
+		self::$busy = true;
+		$text       = self::updated_text( $post, $format );
+		self::$busy = false;
+		return '' !== $text ? $value . ' • ' . $text : $value;
+	}
+
+	/** [etp_dates published="Published" sep=" • " format=""] */
+	public static function sc_dates( $atts ) {
+		$atts = shortcode_atts( array(
+			'published' => __( 'Published', 'editorial-trust' ),
+			'sep'       => ' • ',
+			'format'    => '',
+			'id'        => 0,
+		), $atts, 'etp_dates' );
+		$post = get_post( $atts['id'] ? (int) $atts['id'] : get_the_ID() );
+		if ( ! $post ) {
+			return '';
+		}
+		$format = '' !== $atts['format'] ? $atts['format'] : get_option( 'date_format' );
+		$out    = '<span class="etp-dates"><span class="etp-dates__pub">' . esc_html( trim( $atts['published'] ) . ': ' . wp_date( $format, get_post_timestamp( $post, 'date' ) ) ) . '</span>';
+		$text   = self::updated_text( $post, $format );
+		if ( '' !== $text ) {
+			$out .= '<span class="etp-dates__sep" aria-hidden="true">' . esc_html( $atts['sep'] ) . '</span><span class="etp-dates__upd">' . esc_html( $text ) . '</span>';
+		}
+		return $out . '</span>';
+	}
+}
+
+/* ====================================================================== */
+/* "Ask" click counts + Needs attention (Dashboard and email report)       */
+/* ====================================================================== */
+class Etpro_Report {
+
+	const HOOK = 'etp_report_cron';
+
+	public static function init() {
+		add_action( 'wp_ajax_etp_cta_click', array( __CLASS__, 'click' ) );
+		add_action( 'wp_ajax_nopriv_etp_cta_click', array( __CLASS__, 'click' ) );
+		add_action( self::HOOK, array( __CLASS__, 'cron' ) );
+		add_action( 'admin_post_etp_send_report', array( __CLASS__, 'send_now' ) );
+		add_action( 'admin_notices', array( __CLASS__, 'notice' ) );
+		add_action( 'init', array( __CLASS__, 'ensure_schedule' ) );
+	}
+
+	/* -- Click counts ------------------------------------------------------ */
+
+	public static function click() {
+		$id   = absint( $_POST['post_id'] ?? 0 ); // phpcs:ignore WordPress.Security.NonceVerification
+		$post = $id ? get_post( $id ) : null;
+		if ( $post && 'publish' === $post->post_status && in_array( $post->post_type, Etpro::post_types(), true ) ) {
+			update_post_meta( $id, '_etp_cta_clicks', (int) get_post_meta( $id, '_etp_cta_clicks', true ) + 1 );
+			$m       = get_post_meta( $id, '_etp_cta_clicks_m', true );
+			$m       = is_array( $m ) ? $m : array();
+			$k       = wp_date( 'Y-m' );
+			$m[ $k ] = (int) ( $m[ $k ] ?? 0 ) + 1;
+			krsort( $m );
+			update_post_meta( $id, '_etp_cta_clicks_m', array_slice( $m, 0, 13, true ) );
+		}
+		wp_die( '1' );
+	}
+
+	/** Articles with the most "Ask" clicks: [ [id, this month, all time], ... ]. */
+	public static function top_clicks( $limit = 10 ) {
+		$ids = get_posts( array(
+			'post_type'      => Etpro::post_types(),
+			'post_status'    => 'publish',
+			'posts_per_page' => $limit,
+			'fields'         => 'ids',
+			'meta_key'       => '_etp_cta_clicks', // phpcs:ignore WordPress.DB.SlowDBQuery
+			'orderby'        => 'meta_value_num',
+			'order'          => 'DESC',
+			'meta_query'     => array( array( 'key' => '_etp_cta_clicks', 'value' => 0, 'compare' => '>', 'type' => 'NUMERIC' ) ), // phpcs:ignore WordPress.DB.SlowDBQuery
+		) );
+		$k   = wp_date( 'Y-m' );
+		$out = array();
+		foreach ( $ids as $id ) {
+			$m     = get_post_meta( $id, '_etp_cta_clicks_m', true );
+			$out[] = array( $id, is_array( $m ) ? (int) ( $m[ $k ] ?? 0 ) : 0, (int) get_post_meta( $id, '_etp_cta_clicks', true ) );
+		}
+		return $out;
+	}
+
+	/* -- Needs attention ---------------------------------------------------- */
+
+	/** Published articles not updated for "stale_months" months, oldest first. */
+	public static function stale_ids() {
+		global $wpdb;
+		$months = max( 1, (int) Etpro::get( 'stale_months' ) );
+		$cut    = wp_date( 'Y-m-d H:i:s', strtotime( '-' . $months . ' months' ) );
+		$types  = Etpro::post_types();
+		$in     = implode( ',', array_fill( 0, count( $types ), '%s' ) );
+		// phpcs:ignore WordPress.DB.PreparedSQLPlaceholders, WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$ids = $wpdb->get_col( $wpdb->prepare( "SELECT p.ID, COALESCE( MAX( NULLIF( m.meta_value, '' ) ), p.post_date ) AS d FROM {$wpdb->posts} p LEFT JOIN {$wpdb->postmeta} m ON ( m.post_id = p.ID AND m.meta_key = '_etp_sort_date' ) WHERE p.post_status = 'publish' AND p.post_type IN ($in) GROUP BY p.ID HAVING d < %s ORDER BY d ASC", array_merge( $types, array( $cut ) ) ) );
+		return array_map( 'intval', $ids );
+	}
+
+	private static function query( $meta_query, $limit ) {
+		$q = new WP_Query( array(
+			'post_type'      => Etpro::post_types(),
+			'post_status'    => 'publish',
+			'posts_per_page' => $limit,
+			'fields'         => 'ids',
+			'orderby'        => 'date',
+			'order'          => 'DESC',
+			'meta_query'     => $meta_query, // phpcs:ignore WordPress.DB.SlowDBQuery
+		) );
+		return array( (int) $q->found_posts, $q->posts );
+	}
+
+	/** Everything the Dashboard card and the email show. */
+	public static function data( $limit = 10 ) {
+		$stale   = self::stale_ids();
+		$experts = array();
+		$people  = get_posts( array( 'post_type' => 'etp_person', 'post_status' => 'publish', 'posts_per_page' => 200, 'orderby' => 'title', 'order' => 'ASC', 'fields' => 'ids' ) );
+		foreach ( $people as $pid ) {
+			$miss = Etpro_People::missing_fields( $pid );
+			if ( $miss ) {
+				$experts[] = array( $pid, $miss );
+			}
+		}
+		$list = function ( $status ) {
+			$t = Etpro::post_types();
+			return admin_url( 'edit.php?post_type=' . $t[0] . '&etp_status=' . $status );
+		};
+		return array(
+			'groups'  => array(
+				array( __( 'No reviewer', 'editorial-trust' ), self::query( array( array( 'key' => '_etp_reviewer_id', 'compare' => 'NOT EXISTS' ) ), $limit ), $list( 'no_reviewer' ) ),
+				array( __( 'No sources', 'editorial-trust' ), self::query( array( 'relation' => 'OR', array( 'key' => '_etp_sources', 'compare' => 'NOT EXISTS' ), array( 'key' => '_etp_sources', 'value' => 'a:0:{}' ) ), $limit ), $list( 'no_sources' ) ),
+				/* translators: %d: months */
+				array( sprintf( __( 'Not updated for %d+ months', 'editorial-trust' ), (int) Etpro::get( 'stale_months' ) ), array( count( $stale ), array_slice( $stale, 0, $limit ) ), $list( 'stale' ) ),
+			),
+			'experts' => $experts,
+		);
+	}
+
+	private static function item_date( $id ) {
+		return Etpro::format_date( get_post_timestamp( $id, 'date' ) );
+	}
+
+	public static function dashboard_cards() {
+		$d      = self::data( 6 );
+		$clicks = self::top_clicks( 10 );
+		?>
+		<div class="etp-adm-cols">
+			<section class="etp-adm-card">
+				<h2><?php esc_html_e( 'Needs attention', 'editorial-trust' ); ?></h2>
+				<?php foreach ( $d['groups'] as $g ) : list( $label, $res, $url ) = $g; ?>
+					<h3 style="margin:14px 0 4px;font-size:13px"><?php echo esc_html( $label ); ?> <span class="etp-adm-pill"><?php echo (int) $res[0]; ?></span></h3>
+					<?php if ( ! $res[0] ) : ?>
+						<p class="etp-adm-ok" style="margin:2px 0"><span class="dashicons dashicons-yes-alt"></span> <?php esc_html_e( 'All good.', 'editorial-trust' ); ?></p>
+					<?php else : ?>
+						<ul class="etp-adm-links">
+							<?php foreach ( $res[1] as $id ) : ?>
+								<li><a href="<?php echo esc_url( get_edit_post_link( $id ) ); ?>"><?php echo esc_html( get_the_title( $id ) ); ?></a><span><?php echo esc_html( self::item_date( $id ) ); ?></span></li>
+							<?php endforeach; ?>
+						</ul>
+						<?php if ( $res[0] > count( $res[1] ) ) : ?>
+							<p style="margin:4px 0 0"><a href="<?php echo esc_url( $url ); ?>"><?php esc_html_e( 'See all →', 'editorial-trust' ); ?></a></p>
+						<?php endif; ?>
+					<?php endif; ?>
+				<?php endforeach; ?>
+				<h3 style="margin:14px 0 4px;font-size:13px"><?php esc_html_e( 'Experts missing details', 'editorial-trust' ); ?> <span class="etp-adm-pill"><?php echo (int) count( $d['experts'] ); ?></span></h3>
+				<?php if ( ! $d['experts'] ) : ?>
+					<p class="etp-adm-ok" style="margin:2px 0"><span class="dashicons dashicons-yes-alt"></span> <?php esc_html_e( 'All good.', 'editorial-trust' ); ?></p>
+				<?php else : ?>
+					<ul class="etp-adm-links">
+						<?php foreach ( $d['experts'] as $e ) : ?>
+							<li><a href="<?php echo esc_url( get_edit_post_link( $e[0] ) ); ?>"><?php echo esc_html( get_the_title( $e[0] ) ); ?></a><span><?php echo esc_html( implode( ', ', $e[1] ) ); ?></span></li>
+						<?php endforeach; ?>
+					</ul>
+				<?php endif; ?>
+				<p class="etp-adm-actions"><a class="button" href="<?php echo esc_url( Etpro_Admin::url( 'etp-settings' ) . '#etp-reports' ); ?>"><?php esc_html_e( 'Email this report', 'editorial-trust' ); ?></a></p>
+			</section>
+
+			<section class="etp-adm-card">
+				<h2><?php esc_html_e( '"Ask" button clicks', 'editorial-trust' ); ?></h2>
+				<?php if ( ! Etpro::get( 'cta_tracking' ) ) : ?>
+					<p><?php esc_html_e( 'Click tracking is off.', 'editorial-trust' ); ?> <a href="<?php echo esc_url( Etpro_Admin::url( 'etp-settings' ) . '#etp-cta' ); ?>"><?php esc_html_e( 'Switch it on', 'editorial-trust' ); ?></a></p>
+				<?php elseif ( ! $clicks ) : ?>
+					<p><?php esc_html_e( 'No clicks yet. Clicks on the "Ask" button below articles will show here.', 'editorial-trust' ); ?></p>
+				<?php else : ?>
+					<table class="widefat striped etp-adm-table">
+						<thead><tr><th><?php esc_html_e( 'Article', 'editorial-trust' ); ?></th><th class="num"><?php esc_html_e( 'This month', 'editorial-trust' ); ?></th><th class="num"><?php esc_html_e( 'All time', 'editorial-trust' ); ?></th></tr></thead>
+						<tbody>
+						<?php foreach ( $clicks as $c ) : ?>
+							<tr><td><a href="<?php echo esc_url( get_permalink( $c[0] ) ); ?>" target="_blank" rel="noopener"><?php echo esc_html( get_the_title( $c[0] ) ); ?></a></td><td class="num"><?php echo (int) $c[1]; ?></td><td class="num"><?php echo (int) $c[2]; ?></td></tr>
+						<?php endforeach; ?>
+						</tbody>
+					</table>
+				<?php endif; ?>
+			</section>
+		</div>
+		<?php
+	}
+
+	/* -- Email ---------------------------------------------------------------- */
+
+	public static function email_html() {
+		$d      = self::data( 15 );
+		$clicks = self::top_clicks( 5 );
+		$site   = get_bloginfo( 'name' );
+		$h      = '<div style="font-family:Arial,sans-serif;font-size:14px;color:#1d2327;max-width:640px">';
+		/* translators: %s: site name */
+		$h .= '<h2 style="margin:0 0 6px">' . esc_html( sprintf( __( '%s – Editorial Trust report', 'editorial-trust' ), $site ) ) . '</h2>';
+		$h .= '<p style="color:#646970;margin:0 0 16px">' . esc_html( home_url( '/' ) ) . ' · ' . esc_html( wp_date( 'j F Y' ) ) . '</p>';
+		foreach ( $d['groups'] as $g ) {
+			list( $label, $res, $url ) = $g;
+			$h .= '<h3 style="margin:18px 0 6px">' . esc_html( $label ) . ': ' . (int) $res[0] . '</h3>';
+			if ( $res[0] ) {
+				$h .= '<ul style="margin:0;padding-left:18px">';
+				foreach ( $res[1] as $id ) {
+					$h .= '<li><a href="' . esc_url( admin_url( 'post.php?post=' . $id . '&action=edit' ) ) . '">' . esc_html( get_the_title( $id ) ) . '</a> <span style="color:#646970">(' . esc_html( self::item_date( $id ) ) . ')</span></li>';
+				}
+				$h .= '</ul>';
+				if ( $res[0] > count( $res[1] ) ) {
+					$h .= '<p style="margin:4px 0"><a href="' . esc_url( $url ) . '">' . esc_html__( 'See all', 'editorial-trust' ) . '</a></p>';
+				}
+			}
+		}
+		$h .= '<h3 style="margin:18px 0 6px">' . esc_html__( 'Experts missing details', 'editorial-trust' ) . ': ' . (int) count( $d['experts'] ) . '</h3>';
+		if ( $d['experts'] ) {
+			$h .= '<ul style="margin:0;padding-left:18px">';
+			foreach ( $d['experts'] as $e ) {
+				$h .= '<li><a href="' . esc_url( admin_url( 'post.php?post=' . $e[0] . '&action=edit' ) ) . '">' . esc_html( get_the_title( $e[0] ) ) . '</a> – ' . esc_html( implode( ', ', $e[1] ) ) . '</li>';
+			}
+			$h .= '</ul>';
+		}
+		if ( Etpro::get( 'cta_tracking' ) ) {
+			$h .= '<h3 style="margin:18px 0 6px">' . esc_html__( 'Most "Ask" clicks', 'editorial-trust' ) . '</h3>';
+			if ( $clicks ) {
+				$h .= '<ul style="margin:0;padding-left:18px">';
+				foreach ( $clicks as $c ) {
+					/* translators: 1: this month 2: all time */
+					$h .= '<li><a href="' . esc_url( get_permalink( $c[0] ) ) . '">' . esc_html( get_the_title( $c[0] ) ) . '</a> – ' . esc_html( sprintf( __( '%1$d this month, %2$d all time', 'editorial-trust' ), $c[1], $c[2] ) ) . '</li>';
+				}
+				$h .= '</ul>';
+			} else {
+				$h .= '<p style="margin:0">' . esc_html__( 'No clicks yet.', 'editorial-trust' ) . '</p>';
+			}
+		}
+		$h .= '<p style="margin:22px 0 0;color:#646970;font-size:12px"><a href="' . esc_url( Etpro_Admin::url( 'etp-settings' ) . '#etp-reports' ) . '">' . esc_html__( 'Change who gets this report', 'editorial-trust' ) . '</a></p></div>';
+		return $h;
+	}
+
+	public static function send() {
+		$to = array_filter( array_map( 'trim', explode( ',', (string) Etpro::get( 'report_emails' ) ) ) );
+		if ( ! $to ) {
+			return false;
+		}
+		/* translators: %s: site name */
+		$subject = sprintf( __( '%s: Editorial Trust – needs attention', 'editorial-trust' ), wp_specialchars_decode( get_bloginfo( 'name' ), ENT_QUOTES ) );
+		$sent    = wp_mail( $to, $subject, self::email_html(), array( 'Content-Type: text/html; charset=UTF-8' ) );
+		if ( $sent ) {
+			update_option( 'etp_report_last', time(), false );
+		}
+		return $sent;
+	}
+
+	public static function send_now() {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_die( esc_html__( 'Sorry, you are not allowed to do that.', 'editorial-trust' ) );
+		}
+		check_admin_referer( 'etp_send_report' );
+		$ok = self::send();
+		wp_safe_redirect( add_query_arg( 'etp_report_sent', $ok ? '1' : '0', Etpro_Admin::url( 'etp-settings' ) ) . '#etp-reports' );
+		exit;
+	}
+
+	public static function notice() {
+		if ( ! isset( $_GET['etp_report_sent'] ) || ! current_user_can( 'manage_options' ) ) { // phpcs:ignore WordPress.Security.NonceVerification
+			return;
+		}
+		if ( '1' === $_GET['etp_report_sent'] ) { // phpcs:ignore WordPress.Security.NonceVerification
+			echo '<div class="notice notice-success is-dismissible"><p>' . esc_html__( 'Report sent.', 'editorial-trust' ) . '</p></div>';
+		} else {
+			echo '<div class="notice notice-error is-dismissible"><p>' . esc_html__( 'The report was not sent. Add at least one email address under "Needs attention report" and save, and check the site can send email (SMTP).', 'editorial-trust' ) . '</p></div>';
+		}
+	}
+
+	/* -- Schedule ------------------------------------------------------------- */
+
+	public static function reschedule( $freq ) {
+		if ( 'off' === $freq ) {
+			wp_clear_scheduled_hook( self::HOOK );
+		} elseif ( ! wp_next_scheduled( self::HOOK ) ) {
+			wp_schedule_event( time() + HOUR_IN_SECONDS, 'daily', self::HOOK );
+		}
+	}
+
+	public static function ensure_schedule() {
+		if ( 'off' !== Etpro::get( 'report_frequency' ) && ! wp_next_scheduled( self::HOOK ) ) {
+			wp_schedule_event( time() + HOUR_IN_SECONDS, 'daily', self::HOOK );
+		}
+	}
+
+	public static function cron() {
+		$freq = Etpro::get( 'report_frequency' );
+		if ( 'off' === $freq ) {
+			wp_clear_scheduled_hook( self::HOOK );
+			return;
+		}
+		$every = 'monthly' === $freq ? 30 * DAY_IN_SECONDS : 7 * DAY_IN_SECONDS;
+		$last  = (int) get_option( 'etp_report_last', 0 );
+		if ( time() - $last >= $every - HOUR_IN_SECONDS ) {
+			self::send();
+		}
+	}
+
+	public static function unschedule() {
+		wp_clear_scheduled_hook( self::HOOK );
+	}
+}
+
+register_deactivation_hook( __FILE__, array( 'Etpro_Report', 'unschedule' ) );
+
 
 Etpro::boot();
 

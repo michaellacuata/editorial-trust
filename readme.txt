@@ -4,7 +4,7 @@ Tags: author box, reviewed by, fact check, e-e-a-t, schema
 Requires at least: 6.0
 Tested up to: 6.8
 Requires PHP: 7.4
-Stable tag: 2.8.0
+Stable tag: 2.9.0
 License: GPLv2 or later
 
 Author, Edited by, Reviewed by and Fact checked bylines, author box, expert profiles, sources and author schema.
@@ -14,6 +14,14 @@ Author, Edited by, Reviewed by and Fact checked bylines, author box, expert prof
 Settings: Editorial Trust in the WordPress admin menu. Full history: Editorial Trust → What's new.
 
 == Changelog ==
+
+= 2.9.0 – 2026-12-07 =
+* Automatic "Last updated" (Settings → General): set to today whenever a published article is updated, with a "Keep the current date this time" tick box in the article.
+* "What changed" note in the article: saved to the Update history and, if switched on, shown after the Last updated date.
+* Author bar label can say "Written by" (Settings → Display).
+* Theme date line: adds "Last updated: [date]" after the published date in Elementor, Breakdance, Beaver Themer and most themes. New [etp_dates] shortcode.
+* Click tracking on the "Ask" button: clicks per article on the Dashboard, GA4 event ask_expert_click and a dataLayer event for Google Tag Manager.
+* Needs attention: Dashboard list of articles with no reviewer, no sources or not updated for a while, and experts missing a photo or bio. Can be emailed weekly or monthly.
 
 = 2.8.0 – 2026-12-05 =
 * New setting "Updated label" (Settings → Display): change the word before the updated date, e.g. "Last updated".
